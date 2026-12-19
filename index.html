@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Aphid Entomologist Annotator</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f7f3; color: #17251c; display: grid; grid-template-columns: minmax(0, 1fr) 310px; height: 100vh; overflow: hidden; }
+    .canvas-pane { position: relative; background: #1a241e; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    canvas { cursor: crosshair; max-width: 100%; max-height: 100%; }
+    .sidebar { background: #ffffff; border-left: 1px solid #dce6dd; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+    h2 { margin: 0; font-size: 18px; color: #17583a; }
+    .sub { font-size: 12px; color: #67786e; }
+    select, input { width: 100%; padding: 8px 10px; border: 1px solid #cfdcd1; border-radius: 8px; font: inherit; font-size: 13px; }
+    .class-btn { width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #dce6dd; background: #f8fbf8; font-weight: 600; font-size: 13px; cursor: pointer; text-align: left; display: flex; justify-content: space-between; align-items: center; }
+    .class-btn.active { border-color: #17583a; background: #e8f3eb; color: #17583a; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+    .primary { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #1d6443; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
+    .primary:hover { background: #175236; }
+    .danger { width: 100%; padding: 9px; border: 1px solid #e7b5ad; border-radius: 8px; background: #fff4f2; color: #9b2c2c; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+    .box-list { flex: 1; overflow-y: auto; border: 1px solid #e5ede6; border-radius: 10px; padding: 8px; font-size: 12px; }
+    .box-item { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+    .box-item.selected { background: #e8f3eb; font-weight: 700; }
+    .status { font-size: 12px; color: #17583a; font-weight: 600; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="canvas-pane">
+    <canvas id="cv"></canvas>
+  </div>
+  <aside class="sidebar">
+    <div>
+      <h2>Insect Annotator</h2>
+      <div class="sub" id="progress">Loading images...</div>
+    </div>
+    <select id="imgSelect"></select>
+    <input id="annotator" placeholder="Entomologist name (optional)" />
+    <div>
+      <div class="sub" style="margin-bottom:6px;">1. Select Insect Class</div>
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <button class="class-btn active" data-cls="aphid"><span><i class="dot" style="background:#2563eb;"></i>Aphid</span><small>Key 1</small></button>
+        <button class="class-btn" data-cls="large"><span><i class="dot" style="background:#dc2626;"></i>Large Insect / Fly</span><small>Key 2</small></button>
+        <button class="class-btn" data-cls="unsure"><span><i class="dot" style="background:#d97706;"></i>Unsure</span><small>Key 3</small></button>
+      </div>
+    </div>
+    <div class="sub">2. Click & drag on image to draw box. Click a box to select.</div>
+    <button class="danger" id="delBtn">Delete Selected Box (Del)</button>
+    <div class="box-list" id="boxList"></div>
+    <button class="primary" id="saveBtn">Save & Next →</button>
+    <button class="class-btn" id="downloadBtn" style="justify-content:center; color:#17583a;">Download Labels (.json)</button>
+    <div class="status" id="status"></div>
+  </aside>
+  <script>
+    const COLORS = { aphid: '#2563eb', large: '#dc2626', unsure: '#d97706' };
+    const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+    const imgSelect = document.getElementById('imgSelect'), boxList = document.getElementById('boxList');
+    let images = [], currentImg = null, imgObj = new Image(), boxes = [], activeCls = 'aphid', selectedIdx = -1, dragStart = null, dragCur = null;
+
+    function keyFor(name) { return `aphid_ann:${name}`; }
+    function loadSaved(name) {
+      try { return JSON.parse(localStorage.getItem(keyFor(name)) || 'null'); } catch { return null; }
+    }
+
+    async function init() {
+      const names = await fetch('/images.json').then(r => r.json());
+      images = (Array.isArray(names) ? names : []).map(name => ({ name, reviewed: Boolean(loadSaved(name)) }));
+      refreshSelect();
+      if (images.length) loadImage(images[0].name);
+    }
+
+    function refreshSelect() {
+      imgSelect.innerHTML = images.map(im => `<option value="${im.name}">${im.reviewed ? '✓ ' : ''}${im.name}</option>`).join('');
+      const done = images.filter(i => i.reviewed).length;
+      document.getElementById('progress').textContent = `Reviewed: ${done} / ${images.length}`;
+      if (currentImg) imgSelect.value = currentImg;
+    }
+
+    async function loadImage(name) {
+      currentImg = name; imgSelect.value = name; selectedIdx = -1;
+      const ann = loadSaved(name) || { image: name, boxes: [], annotator: '' };
+      boxes = ann.boxes || [];
+      if (ann.annotator) document.getElementById('annotator').value = ann.annotator;
+      imgObj = new Image();
+      imgObj.onload = () => { cv.width = imgObj.naturalWidth; cv.height = imgObj.naturalHeight; draw(); };
+      imgObj.src = `/images/${encodeURIComponent(name)}`;
+    }
+
+    function draw() {
+      if (!imgObj.width) return;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(imgObj, 0, 0);
+      boxes.forEach((b, i) => {
+        const x = (b.cx - b.w / 2) * cv.width, y = (b.cy - b.h / 2) * cv.height, w = b.w * cv.width, h = b.h * cv.height;
+        ctx.strokeStyle = COLORS[b.label] || '#2563eb';
+        ctx.lineWidth = i === selectedIdx ? 6 : 3;
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText(`${i + 1} ${b.label}`, x, Math.max(28, y - 8));
+      });
+      if (dragStart && dragCur) {
+        ctx.strokeStyle = COLORS[activeCls]; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+        ctx.strokeRect(dragStart.x, dragStart.y, dragCur.x - dragStart.x, dragCur.y - dragStart.y);
+        ctx.setLineDash([]);
+      }
+      boxList.innerHTML = boxes.map((b, i) => `<div class="box-item ${i === selectedIdx ? 'selected' : ''}" onclick="selectedIdx=${i};draw()">#${i + 1} ${b.label}</div>`).join('') || '<div class="sub">No boxes yet</div>';
+    }
+
+    function pt(e) {
+      const r = cv.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) };
+    }
+
+    cv.onmousedown = e => {
+      const p = pt(e);
+      const hit = boxes.findIndex(b => Math.abs(p.x / cv.width - b.cx) <= b.w / 2 && Math.abs(p.y / cv.height - b.cy) <= b.h / 2);
+      if (hit >= 0) { selectedIdx = hit; draw(); return; }
+      selectedIdx = -1; dragStart = p; dragCur = p;
+    };
+    cv.onmousemove = e => { if (dragStart) { dragCur = pt(e); draw(); } };
+    cv.onmouseup = () => {
+      if (!dragStart || !dragCur) return;
+      const x1 = Math.min(dragStart.x, dragCur.x), x2 = Math.max(dragStart.x, dragCur.x);
+      const y1 = Math.min(dragStart.y, dragCur.y), y2 = Math.max(dragStart.y, dragCur.y);
+      dragStart = null; dragCur = null;
+      if (x2 - x1 > 10 && y2 - y1 > 10) {
+        boxes.push({ label: activeCls, cx: (x1 + x2) / 2 / cv.width, cy: (y1 + y2) / 2 / cv.height, w: (x2 - x1) / cv.width, h: (y2 - y1) / cv.height });
+        selectedIdx = boxes.length - 1;
+      }
+      draw();
+    };
+
+    document.querySelectorAll('.class-btn').forEach(btn => btn.onclick = () => {
+      activeCls = btn.dataset.cls;
+      document.querySelectorAll('.class-btn').forEach(b => b.classList.toggle('active', b === btn));
+    });
+    document.getElementById('delBtn').onclick = () => { if (selectedIdx >= 0) { boxes.splice(selectedIdx, 1); selectedIdx = -1; draw(); } };
+    window.onkeydown = e => {
+      if (e.key === 'Delete' || e.key === 'Backspace') { if (document.activeElement.tagName !== 'INPUT' && selectedIdx >= 0) { boxes.splice(selectedIdx, 1); selectedIdx = -1; draw(); } }
+      if (e.key === '1') document.querySelector('[data-cls="aphid"]').click();
+      if (e.key === '2') document.querySelector('[data-cls="large"]').click();
+      if (e.key === '3') document.querySelector('[data-cls="unsure"]').click();
+    };
+    imgSelect.onchange = () => loadImage(imgSelect.value);
+    document.getElementById('saveBtn').onclick = () => {
+      if (!currentImg) return;
+      const payload = { image: currentImg, annotator: document.getElementById('annotator').value, boxes, saved_at: new Date().toISOString() };
+      localStorage.setItem(keyFor(currentImg), JSON.stringify(payload));
+      document.getElementById('status').textContent = `Saved ${boxes.length} boxes`;
+      const idx = images.findIndex(i => i.name === currentImg);
+      if (idx >= 0) images[idx].reviewed = true;
+      refreshSelect();
+      const next = images[(idx + 1) % images.length];
+      if (next) loadImage(next.name);
+    };
+    document.getElementById('downloadBtn').onclick = () => {
+      const all = images.map(im => loadSaved(im.name)).filter(Boolean);
+      const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'aphid_annotations.json';
+      a.click();
+    };
+    init();
+  </script>
+</body>
+</html>
