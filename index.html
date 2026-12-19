@@ -5,28 +5,38 @@
   <title>Aphid Entomologist Annotator</title>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f7f3; color: #17251c; display: grid; grid-template-columns: minmax(0, 1fr) 310px; height: 100vh; overflow: hidden; }
-    .canvas-pane { position: relative; background: #1a241e; overflow: hidden; user-select: none; }
-    canvas { cursor: crosshair; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-    .zoom-bar { position: absolute; bottom: 14px; left: 14px; z-index: 10; display: flex; align-items: center; gap: 6px; background: rgba(23, 37, 28, 0.88); color: #fff; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); font-size: 12px; backdrop-filter: blur(6px); }
-    .zoom-bar button { background: rgba(255,255,255,0.12); color: #fff; border: 0; border-radius: 6px; padding: 4px 9px; font-weight: 700; cursor: pointer; font-size: 13px; }
-    .zoom-bar button:hover { background: rgba(255,255,255,0.24); }
-    .zoom-pct { min-width: 44px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .zoom-hint { color: #b7c8bd; font-size: 11px; margin-left: 6px; }
-    .sidebar { background: #ffffff; border-left: 1px solid #dce6dd; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
-    h2 { margin: 0; font-size: 18px; color: #17583a; }
-    .sub { font-size: 12px; color: #67786e; }
-    select, input { width: 100%; padding: 8px 10px; border: 1px solid #cfdcd1; border-radius: 8px; font: inherit; font-size: 13px; }
-    .class-btn { width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid #dce6dd; background: #f8fbf8; font-weight: 600; font-size: 13px; cursor: pointer; text-align: left; display: flex; justify-content: space-between; align-items: center; }
-    .class-btn.active { border-color: #17583a; background: #e8f3eb; color: #17583a; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 8px; }
-    .primary { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: #1d6443; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
-    .primary:hover { background: #175236; }
-    .danger { width: 100%; padding: 9px; border: 1px solid #e7b5ad; border-radius: 8px; background: #fff4f2; color: #9b2c2c; font-weight: 600; font-size: 12.5px; cursor: pointer; }
-    .box-list { flex: 1; overflow-y: auto; border: 1px solid #e5ede6; border-radius: 10px; padding: 8px; font-size: 12px; }
-    .box-item { display: flex; justify-content: space-between; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
-    .box-item.selected { background: #e8f3eb; font-weight: 700; }
-    .status { font-size: 12px; color: #17583a; font-weight: 600; min-height: 18px; }
+    body { margin: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #0f1512; color: #18241d; display: grid; grid-template-columns: minmax(0, 1fr) 320px; height: 100vh; overflow: hidden; -webkit-font-smoothing: antialiased; }
+    .canvas-pane { position: relative; background: radial-gradient(circle at center, #18231d 0%, #0d1310 100%); overflow: hidden; user-select: none; }
+    canvas { cursor: crosshair; position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 20px 60px rgba(0,0,0,0.55); }
+    .zoom-bar { position: absolute; bottom: 16px; left: 16px; z-index: 10; display: flex; align-items: center; gap: 4px; background: rgba(15, 21, 18, 0.82); color: #f3f7f4; padding: 6px 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); font-size: 12px; backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+    .zoom-bar button { background: rgba(255,255,255,0.08); color: #f3f7f4; border: 0; border-radius: 7px; padding: 4px 10px; font-weight: 600; cursor: pointer; font-size: 12.5px; transition: background 0.15s; }
+    .zoom-bar button:hover { background: rgba(255,255,255,0.18); }
+    .zoom-pct { min-width: 46px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; color: #d8e5dc; }
+    .zoom-hint { color: #8da195; font-size: 11px; margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.12); }
+    .sidebar { background: #ffffff; border-left: 1px solid #e3ebe5; padding: 20px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .header-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    h2 { margin: 0; font-size: 17px; font-weight: 700; color: #14452f; letter-spacing: -0.01em; }
+    .progress-pill { font-size: 11.5px; font-weight: 600; color: #17583a; background: #eaf4ed; padding: 4px 9px; border-radius: 999px; white-space: nowrap; }
+    .sub { font-size: 11.5px; color: #6c7d73; line-height: 1.4; }
+    select, input { width: 100%; padding: 9px 11px; border: 1px solid #d5e0d8; border-radius: 9px; font: inherit; font-size: 12.5px; background: #fbfdfb; color: #18241d; outline: none; transition: border-color 0.15s, box-shadow 0.15s; }
+    select:focus, input:focus { border-color: #1d6443; box-shadow: 0 0 0 3px rgba(29, 100, 67, 0.1); background: #fff; }
+    .class-btn { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1.5px solid #e2ebe4; background: #fafcfa; font-weight: 600; font-size: 12.5px; cursor: pointer; text-align: left; display: flex; justify-content: space-between; align-items: center; transition: all 0.15s; color: #26362c; }
+    .class-btn:hover { border-color: #bfd3c5; background: #f3f8f4; }
+    .class-btn.active { border-color: #1d6443; background: #eaf4ed; color: #14452f; box-shadow: 0 2px 8px rgba(29, 100, 67, 0.08); }
+    .class-btn small { font-size: 11px; color: #75877c; background: rgba(0,0,0,0.04); padding: 2px 6px; border-radius: 5px; font-weight: 600; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+    .primary { width: 100%; padding: 11px; border: 0; border-radius: 10px; background: #1d6443; color: #fff; font-weight: 600; font-size: 13.5px; cursor: pointer; transition: background 0.15s, transform 0.1s; box-shadow: 0 4px 12px rgba(29, 100, 67, 0.2); }
+    .primary:hover { background: #165035; }
+    .primary:active { transform: scale(0.99); }
+    .secondary { width: 100%; padding: 10px; border: 1.5px solid #d5e0d8; border-radius: 10px; background: #ffffff; color: #17583a; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; }
+    .secondary:hover { background: #f3f8f4; border-color: #1d6443; }
+    .danger { width: 100%; padding: 8px; border: 1px solid #f0cbc5; border-radius: 8px; background: #fff7f6; color: #a33030; font-weight: 600; font-size: 12px; cursor: pointer; transition: background 0.15s; }
+    .danger:hover { background: #fdecea; }
+    .box-list { flex: 1; min-height: 90px; overflow-y: auto; border: 1px solid #e6eee8; border-radius: 10px; padding: 6px; font-size: 12px; background: #fbfdfb; }
+    .box-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; border-radius: 7px; cursor: pointer; transition: background 0.12s; color: #2b3b31; }
+    .box-item:hover { background: #eff5f0; }
+    .box-item.selected { background: #e3f1e7; font-weight: 600; color: #14452f; }
+    .status { font-size: 11.5px; color: #1d6443; font-weight: 600; min-height: 16px; text-align: center; }
   </style>
 </head>
 <body>
@@ -41,25 +51,25 @@
     </div>
   </div>
   <aside class="sidebar">
-    <div>
+    <div class="header-row">
       <h2>Insect Annotator</h2>
-      <div class="sub" id="progress">Loading images...</div>
+      <span class="progress-pill" id="progress">0 / 0</span>
     </div>
     <select id="imgSelect"></select>
     <input id="annotator" placeholder="Entomologist name (optional)" />
     <div>
-      <div class="sub" style="margin-bottom:6px;">1. Select Insect Class</div>
+      <div class="sub" style="margin-bottom:6px; font-weight:600;">Insect Class</div>
       <div style="display:flex; flex-direction:column; gap:6px;">
-        <button class="class-btn active" data-cls="aphid"><span><i class="dot" style="background:#2563eb;"></i>Aphid</span><small>Key 1</small></button>
-        <button class="class-btn" data-cls="large"><span><i class="dot" style="background:#dc2626;"></i>Large Insect / Fly</span><small>Key 2</small></button>
-        <button class="class-btn" data-cls="unsure"><span><i class="dot" style="background:#d97706;"></i>Unsure</span><small>Key 3</small></button>
+        <button class="class-btn active" data-cls="aphid"><span><i class="dot" style="background:#2563eb;"></i>Aphid</span><small>1</small></button>
+        <button class="class-btn" data-cls="large"><span><i class="dot" style="background:#dc2626;"></i>Large Insect / Fly</span><small>2</small></button>
+        <button class="class-btn" data-cls="unsure"><span><i class="dot" style="background:#d97706;"></i>Unsure</span><small>3</small></button>
       </div>
     </div>
-    <div class="sub">2. Click & drag on image to draw box. Click a box to select.</div>
+    <div class="sub">Drag to draw a box · Click a box to select</div>
     <button class="danger" id="delBtn">Delete Selected Box (Del)</button>
     <div class="box-list" id="boxList"></div>
     <button class="primary" id="saveBtn">Save & Next →</button>
-    <button class="class-btn" id="downloadBtn" style="justify-content:center; color:#17583a;">Download Results (.zip)</button>
+    <button class="secondary" id="downloadBtn">Download Results (.zip)</button>
     <div class="status" id="status"></div>
   </aside>
   <script>
