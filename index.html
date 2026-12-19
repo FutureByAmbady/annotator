@@ -6,8 +6,13 @@
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f7f3; color: #17251c; display: grid; grid-template-columns: minmax(0, 1fr) 310px; height: 100vh; overflow: hidden; }
-    .canvas-pane { position: relative; background: #1a241e; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    canvas { cursor: crosshair; max-width: 100%; max-height: 100%; }
+    .canvas-pane { position: relative; background: #1a241e; overflow: hidden; user-select: none; }
+    canvas { cursor: crosshair; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+    .zoom-bar { position: absolute; bottom: 14px; left: 14px; z-index: 10; display: flex; align-items: center; gap: 6px; background: rgba(23, 37, 28, 0.88); color: #fff; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); font-size: 12px; backdrop-filter: blur(6px); }
+    .zoom-bar button { background: rgba(255,255,255,0.12); color: #fff; border: 0; border-radius: 6px; padding: 4px 9px; font-weight: 700; cursor: pointer; font-size: 13px; }
+    .zoom-bar button:hover { background: rgba(255,255,255,0.24); }
+    .zoom-pct { min-width: 44px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .zoom-hint { color: #b7c8bd; font-size: 11px; margin-left: 6px; }
     .sidebar { background: #ffffff; border-left: 1px solid #dce6dd; padding: 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
     h2 { margin: 0; font-size: 18px; color: #17583a; }
     .sub { font-size: 12px; color: #67786e; }
@@ -25,8 +30,15 @@
   </style>
 </head>
 <body>
-  <div class="canvas-pane">
+  <div class="canvas-pane" id="pane">
     <canvas id="cv"></canvas>
+    <div class="zoom-bar">
+      <button id="zoomOut" title="Zoom out">-</button>
+      <span class="zoom-pct" id="zoomPct">100%</span>
+      <button id="zoomIn" title="Zoom in">+</button>
+      <button id="zoomFit" title="Fit to screen">Fit</button>
+      <span class="zoom-hint">Scroll: zoom · Right-drag / Space+drag: pan</span>
+    </div>
   </div>
   <aside class="sidebar">
     <div>
@@ -52,9 +64,34 @@
   </aside>
   <script>
     const COLORS = { aphid: '#2563eb', large: '#dc2626', unsure: '#d97706' };
-    const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+    const cv = document.getElementById('cv'), ctx = cv.getContext('2d'), pane = document.getElementById('pane');
     const imgSelect = document.getElementById('imgSelect'), boxList = document.getElementById('boxList');
     let images = [], currentImg = null, imgObj = new Image(), boxes = [], activeCls = 'aphid', selectedIdx = -1, dragStart = null, dragCur = null;
+    let fitScale = 1, zoom = 1, panX = 0, panY = 0, isPanning = false, spaceDown = false, panStart = { x: 0, y: 0 };
+
+    function applyTransform() {
+      const s = fitScale * zoom;
+      cv.style.transform = `translate(${panX}px, ${panY}px) scale(${s})`;
+      document.getElementById('zoomPct').textContent = `${Math.round(zoom * 100)}%`;
+    }
+    function resetView() {
+      if (!cv.width || !cv.height) return;
+      fitScale = Math.min(pane.clientWidth / cv.width, pane.clientHeight / cv.height) * 0.98;
+      zoom = 1;
+      panX = (pane.clientWidth - cv.width * fitScale) / 2;
+      panY = (pane.clientHeight - cv.height * fitScale) / 2;
+      applyTransform();
+    }
+    function zoomAt(factor, clientX, clientY) {
+      const r = pane.getBoundingClientRect();
+      const mx = clientX - r.left, my = clientY - r.top;
+      const newZoom = Math.min(12, Math.max(0.5, zoom * factor));
+      const ratio = newZoom / zoom;
+      panX = mx - (mx - panX) * ratio;
+      panY = my - (my - panY) * ratio;
+      zoom = newZoom;
+      applyTransform();
+    }
 
     function keyFor(name) { return `aphid_ann:${name}`; }
     function loadSaved(name) {
@@ -81,7 +118,7 @@
       boxes = ann.boxes || [];
       if (ann.annotator) document.getElementById('annotator').value = ann.annotator;
       imgObj = new Image();
-      imgObj.onload = () => { cv.width = imgObj.naturalWidth; cv.height = imgObj.naturalHeight; draw(); };
+      imgObj.onload = () => { cv.width = imgObj.naturalWidth; cv.height = imgObj.naturalHeight; resetView(); draw(); };
       imgObj.src = `/images/${encodeURIComponent(name)}`;
     }
 
@@ -111,14 +148,45 @@
       return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) };
     }
 
-    cv.onmousedown = e => {
+    pane.oncontextmenu = e => e.preventDefault();
+    pane.addEventListener('wheel', e => {
+      e.preventDefault();
+      zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY);
+    }, { passive: false });
+    document.getElementById('zoomIn').onclick = () => { const r = pane.getBoundingClientRect(); zoomAt(1.25, r.left + r.width / 2, r.top + r.height / 2); };
+    document.getElementById('zoomOut').onclick = () => { const r = pane.getBoundingClientRect(); zoomAt(1 / 1.25, r.left + r.width / 2, r.top + r.height / 2); };
+    document.getElementById('zoomFit').onclick = resetView;
+    window.addEventListener('resize', resetView);
+
+    pane.onmousedown = e => {
+      if (e.target.closest('.zoom-bar')) return;
+      if (e.button === 1 || e.button === 2 || spaceDown) {
+        isPanning = true;
+        panStart = { x: e.clientX - panX, y: e.clientY - panY };
+        cv.style.cursor = 'grabbing';
+        return;
+      }
+      if (e.button !== 0) return;
       const p = pt(e);
       const hit = boxes.findIndex(b => Math.abs(p.x / cv.width - b.cx) <= b.w / 2 && Math.abs(p.y / cv.height - b.cy) <= b.h / 2);
       if (hit >= 0) { selectedIdx = hit; draw(); return; }
       selectedIdx = -1; dragStart = p; dragCur = p;
     };
-    cv.onmousemove = e => { if (dragStart) { dragCur = pt(e); draw(); } };
-    cv.onmouseup = () => {
+    window.addEventListener('mousemove', e => {
+      if (isPanning) {
+        panX = e.clientX - panStart.x;
+        panY = e.clientY - panStart.y;
+        applyTransform();
+        return;
+      }
+      if (dragStart) { dragCur = pt(e); draw(); }
+    });
+    window.addEventListener('mouseup', () => {
+      if (isPanning) {
+        isPanning = false;
+        cv.style.cursor = spaceDown ? 'grab' : 'crosshair';
+        return;
+      }
       if (!dragStart || !dragCur) return;
       const x1 = Math.min(dragStart.x, dragCur.x), x2 = Math.max(dragStart.x, dragCur.x);
       const y1 = Math.min(dragStart.y, dragCur.y), y2 = Math.max(dragStart.y, dragCur.y);
@@ -128,7 +196,7 @@
         selectedIdx = boxes.length - 1;
       }
       draw();
-    };
+    });
 
     document.querySelectorAll('.class-btn').forEach(btn => btn.onclick = () => {
       activeCls = btn.dataset.cls;
@@ -136,10 +204,21 @@
     });
     document.getElementById('delBtn').onclick = () => { if (selectedIdx >= 0) { boxes.splice(selectedIdx, 1); selectedIdx = -1; draw(); } };
     window.onkeydown = e => {
+      if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT') {
+        e.preventDefault();
+        spaceDown = true;
+        if (!isPanning) cv.style.cursor = 'grab';
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') { if (document.activeElement.tagName !== 'INPUT' && selectedIdx >= 0) { boxes.splice(selectedIdx, 1); selectedIdx = -1; draw(); } }
       if (e.key === '1') document.querySelector('[data-cls="aphid"]').click();
       if (e.key === '2') document.querySelector('[data-cls="large"]').click();
       if (e.key === '3') document.querySelector('[data-cls="unsure"]').click();
+    };
+    window.onkeyup = e => {
+      if (e.code === 'Space') {
+        spaceDown = false;
+        if (!isPanning) cv.style.cursor = 'crosshair';
+      }
     };
     imgSelect.onchange = () => loadImage(imgSelect.value);
     document.getElementById('saveBtn').onclick = () => {
