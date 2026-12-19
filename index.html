@@ -47,7 +47,7 @@
     <button class="danger" id="delBtn">Delete Selected Box (Del)</button>
     <div class="box-list" id="boxList"></div>
     <button class="primary" id="saveBtn">Save & Next →</button>
-    <button class="class-btn" id="downloadBtn" style="justify-content:center; color:#17583a;">Download Labels (.json)</button>
+    <button class="class-btn" id="downloadBtn" style="justify-content:center; color:#17583a;">Download Results (.zip)</button>
     <div class="status" id="status"></div>
   </aside>
   <script>
@@ -153,13 +153,83 @@
       const next = images[(idx + 1) % images.length];
       if (next) loadImage(next.name);
     };
-    document.getElementById('downloadBtn').onclick = () => {
+    const CLASS_IDS = { aphid: 0, large: 1, unsure: 2 };
+
+    function renderAnnotatedBlob(name, itemBoxes) {
+      return new Promise(resolve => {
+        const im = new Image();
+        im.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          const xctx = c.getContext('2d');
+          xctx.drawImage(im, 0, 0);
+          itemBoxes.forEach((b, i) => {
+            const x = (b.cx - b.w / 2) * c.width, y = (b.cy - b.h / 2) * c.height, w = b.w * c.width, h = b.h * c.height;
+            xctx.strokeStyle = COLORS[b.label] || '#2563eb';
+            xctx.lineWidth = 4;
+            xctx.strokeRect(x, y, w, h);
+            xctx.fillStyle = xctx.strokeStyle;
+            xctx.font = 'bold 28px sans-serif';
+            xctx.fillText(`${i + 1} ${b.label}`, x, Math.max(28, y - 8));
+          });
+          c.toBlob(blob => blob.arrayBuffer().then(buf => resolve(new Uint8Array(buf))), 'image/jpeg', 0.92);
+        };
+        im.src = `/images/${encodeURIComponent(name)}`;
+      });
+    }
+
+    function crc32(buf) {
+      let c = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) {
+        c ^= buf[i];
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    function makeZip(entries) {
+      const enc = new TextEncoder(), locals = [], centrals = [];
+      let offset = 0;
+      for (const { name, data } of entries) {
+        const nb = enc.encode(name), crc = crc32(data), sz = data.length;
+        const lh = new Uint8Array(30 + nb.length), lv = new DataView(lh.buffer);
+        lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint32(14, crc, true);
+        lv.setUint32(18, sz, true); lv.setUint32(22, sz, true); lv.setUint16(26, nb.length, true);
+        lh.set(nb, 30);
+        locals.push(lh, data);
+        const ch = new Uint8Array(46 + nb.length), cv2 = new DataView(ch.buffer);
+        cv2.setUint32(0, 0x02014b50, true); cv2.setUint16(4, 20, true); cv2.setUint16(6, 20, true);
+        cv2.setUint32(16, crc, true); cv2.setUint32(20, sz, true); cv2.setUint32(24, sz, true);
+        cv2.setUint16(28, nb.length, true); cv2.setUint32(42, offset, true);
+        ch.set(nb, 46);
+        centrals.push(ch);
+        offset += lh.length + sz;
+      }
+      const csz = centrals.reduce((s, a) => s + a.length, 0);
+      const eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, csz, true); ev.setUint32(16, offset, true);
+      return new Blob([...locals, ...centrals, eocd], { type: 'application/zip' });
+    }
+
+    document.getElementById('downloadBtn').onclick = async () => {
       const all = images.map(im => loadSaved(im.name)).filter(Boolean);
-      const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+      if (!all.length) { document.getElementById('status').textContent = 'No saved annotations yet'; return; }
+      document.getElementById('status').textContent = 'Building ZIP...';
+      const enc = new TextEncoder(), entries = [];
+      entries.push({ name: 'aphid_annotations.json', data: enc.encode(JSON.stringify(all, null, 2)) });
+      for (const item of all) {
+        const stem = item.image.replace(/\.[^.]+$/, '');
+        const txt = (item.boxes || []).map(b => `${CLASS_IDS[b.label] ?? 0} ${b.cx.toFixed(6)} ${b.cy.toFixed(6)} ${b.w.toFixed(6)} ${b.h.toFixed(6)}`).join('\n');
+        entries.push({ name: `yolo_labels/${stem}.txt`, data: enc.encode(txt) });
+        const imgBytes = await renderAnnotatedBlob(item.image, item.boxes || []);
+        entries.push({ name: `images_annotated/${stem}_annotated.jpg`, data: imgBytes });
+      }
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'aphid_annotations.json';
+      a.href = URL.createObjectURL(makeZip(entries));
+      a.download = 'aphid_results.zip';
       a.click();
+      document.getElementById('status').textContent = `Exported ${all.length} image(s) + .txt + .json`;
     };
     init();
   </script>
