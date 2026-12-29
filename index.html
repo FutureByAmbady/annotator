@@ -139,11 +139,8 @@
       boxes.forEach((b, i) => {
         const x = (b.cx - b.w / 2) * cv.width, y = (b.cy - b.h / 2) * cv.height, w = b.w * cv.width, h = b.h * cv.height;
         ctx.strokeStyle = COLORS[b.label] || '#2563eb';
-        ctx.lineWidth = i === selectedIdx ? 6 : 3;
+        ctx.lineWidth = i === selectedIdx ? 3 : 1.5;
         ctx.strokeRect(x, y, w, h);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.font = 'bold 28px sans-serif';
-        ctx.fillText(`${i + 1} ${b.label}`, x, Math.max(28, y - 8));
       });
       if (dragStart && dragCur) {
         ctx.strokeStyle = COLORS[activeCls]; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
